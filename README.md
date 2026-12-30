@@ -363,7 +363,20 @@ python detect.py --weights runs/train/S5_L1_BCD_seed42/weights/best.pt --source 
 
 **The directory given by `--output` is deleted and created again at every start.** Do not point it at a directory that contains other files.
 
-## 10. Acknowledgements
+## 10. Supplementary Materials
+
+Additional experimental records and supporting materials are available in the [Supplementary Materials and Experimental Records](https://drive.google.com/drive/folders/1-pM6ryZJhc0xn9ORflDX1zApAT4Sbsht) folder.
+
+| Directory | Content |
+|---|---|
+| `1_original_table2` | Available experimental records and evaluation results associated with the original Table 2 |
+| `2_revised_table2` | Available experimental records, training logs, checkpoints, and additional experimental results associated with the revised Table 2 |
+| `3_dataset` | Dataset-related materials and checkpoint history |
+| `4_source_code` | Source code and accompanying documentation |
+
+These materials are provided for inspection, verification, and further analysis.
+
+## 11. Acknowledgements
 
 - YOLOv4 implementation: [WongKinYiu/PyTorch_YOLOv4](https://github.com/WongKinYiu/PyTorch_YOLOv4)
 - Normalized Wasserstein distance: [A Normalized Gaussian Wasserstein Distance for Tiny Object Detection](https://arxiv.org/abs/2110.13389)
