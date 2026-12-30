@@ -172,18 +172,22 @@ def clip_coords(boxes, img_shape):
     boxes[:, 3].clamp_(0, img_shape[0])  # y2
 
 
+# wasserstein_loss() and bcd_loss() below are called only if the marked lines in bbox_iou() are switched. The training
+# loss blocks use the functions of the same name in utils/loss.py. The bcd_loss() here differs from that version: it
+# uses 1 - 1 / (tau + log(1 + D_B)) and returns an (n, n) tensor.
 def wasserstein_loss(pred, target, eps=1e-7, constant=12.8):
-    r"""`Implementation of paper `Enhancing Geometric Factors into
-    Model Learning and Inference for Object Detection and Instance
-    Segmentation <https://arxiv.org/abs/2005.03572>`_.
-    Code is modified from https://github.com/Zzh-tju/CIoU.
+    """Normalized Gaussian Wasserstein similarity between axis-aligned boxes (https://arxiv.org/abs/2110.13389).
+
+    Despite its name, this function returns the similarity NWD = exp(-W2 / constant) in (0, 1], not a loss.
+    W2^2 = dx^2 + dy^2 + ((w1 - w2)^2 + (h1 - h2)^2) / 4, in the units of the input boxes.
+    compute_loss() passes boxes in feature-map grid units, so `constant` is in grid units there.
+
     Args:
-        pred (Tensor): Predicted bboxes of format (x_center, y_center, w, h),
-            shape (n, 4).
-        target (Tensor): Corresponding gt bboxes, shape (n, 4).
-        eps (float): Eps to avoid log(0).
-    Return:
-        Tensor: Loss tensor.
+        pred, target (Tensor): boxes as (x_center, y_center, w, h), shape (n, 4).
+        eps (float): added to the squared center distance and to every width and height.
+        constant (float): normalization constant C.
+    Returns:
+        Tensor: similarity, shape (n,).
     """
     center1 = pred[:, :2]
     center2 = target[:, :2]
@@ -223,8 +227,7 @@ def bcd_loss(pred, target, tau=0.5):
     sigma_inv_diag = 1.0 / sigma_diag + eps
 
     # Compute terms analytically
-    term1 = torch.log(det_sigma / torch.sqrt(det_sigma_p * det_sigma_t) + eps)  # 수정된 부분
-    # term1 = torch.log(det_sigma / torch.sqrt(det_sigma_p * det_sigma_t)).unsqueeze(-1) + eps
+    term1 = torch.log(det_sigma / torch.sqrt(det_sigma_p * det_sigma_t) + eps)
     term2 = (delta ** 2 * sigma_inv_diag).sum(dim=1, keepdim=True) + eps
 
     dis = 0.5 * term1 + 0.125 * term2
@@ -237,6 +240,8 @@ def bcd_loss(pred, target, tau=0.5):
 
 def bbox_iou(box1, box2, x1y1x2y2=True, GIoU=False, DIoU=False, CIoU=False, EIoU=False, ECIoU=False, eps=1e-9):
     # Returns the IoU of box1 to box2. box1 is 4, box2 is nx4
+    # The marked lines select the returned quantity. With the IoU line active, the function returns the IoU computed
+    # below. See README.md, Section 5.
     box2 = box2.T ## Setting IoU ##
     # box1 = box1.T ## Setting NWD, BCD ##
 

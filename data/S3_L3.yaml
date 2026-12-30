@@ -1,0 +1,6 @@
+train: data/S3_L3/train/images
+val: data/S3_L3/val/images
+test:
+
+nc: 6
+names: ['ship', 'storage-tank', 'helicopter', 'large-vehicle', 'tennis-court', 'harbor']

@@ -63,6 +63,7 @@ def train(hyp, opt, device, tb_writer=None, wandb=None):
     # Configure
     plots = not opt.evolve  # create plots
     cuda = device.type != 'cpu'
+    # Random seed: edit the number 2 to change it. rank is -1 without distributed training, so 2 gives seed 1.
     init_seeds(2 + rank)
     with open(opt.data) as f:
         data_dict = yaml.load(f, Loader=yaml.FullLoader)  # data dict
@@ -216,7 +217,7 @@ def train(hyp, opt, device, tb_writer=None, wandb=None):
     hyp['cls'] *= nc / 18.
     model.nc = nc  # attach number of classes to model
     model.hyp = hyp  # attach hyperparameters to model
-    model.gr = 0.5  # iou loss ratio (obj_loss = 1.0 or iou)
+    model.gr = 0.5  # weight of IoU in the objectness target (IoU, NWD) and in the NWD box loss; not used by BCD
     model.class_weights = labels_to_class_weights(dataset.labels, nc).to(device)  # attach class weights
     model.names = names
 

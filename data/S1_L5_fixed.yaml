@@ -1,0 +1,6 @@
+train: data/S1_L5_fixed/train/images
+val: data/S1_L5_fixed/val/images
+test:
+
+nc: 6
+names: ['large-vehicle', 'harbor', 'soccer-ball-field', 'tennis-court', 'swimming-pool', 'storage-tank']

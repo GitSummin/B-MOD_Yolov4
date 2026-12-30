@@ -5,7 +5,17 @@ test:
 # number of classes
 nc: 6
 
-# class names
-names : ['large-vehicle', 'harbor', 'soccer-ball-field', 'tennis-court', 'swimming-pool', 'storage-tank'] # S5_L1
-# names : ['ship', 'storage-tank', 'helicopter', 'large-vehicle', 'soccer-ball-field', 'harbor'] # S3_L3
-# names : ['bridge', 'small-vehicle', 'ship', 'storage-tank', 'harbor', 'helicopter'] # S1_L5
+# Class names. YAML keeps only the last `names` entry below, which is the S1_L5 list.
+# S5_L1.yaml, S3_L3.yaml, S1_L5.yaml and S1_L5_fixed.yaml define one composition each.
+
+# S5_L1 (5:1)
+names: ['bridge', 'small-vehicle', 'ship', 'storage-tank', 'harbor', 'helicopter']
+
+# S3_L3 (3:3)
+names: ['ship', 'storage-tank', 'helicopter', 'large-vehicle', 'tennis-court', 'harbor']
+
+# S1_L5_fixed (1:5)
+names: ['large-vehicle', 'harbor', 'soccer-ball-field', 'tennis-court', 'swimming-pool', 'storage-tank']
+
+# S1_L5 (1:5)
+names: ['storage-tank', 'large-vehicle', 'harbor', 'tennis-court', 'bridge', 'soccer-ball-field']

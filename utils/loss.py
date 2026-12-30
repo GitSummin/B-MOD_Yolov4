@@ -1,7 +1,8 @@
 import os
 import numpy as np
 
-# OMP 에러 해결을 위한 환경 변수 설정
+# Process-wide settings, applied when this module is imported:
+# CUDA_LAUNCH_BLOCKING makes CUDA calls synchronous; KMP_DUPLICATE_LIB_OK avoids the duplicate OpenMP runtime error.
 os.environ['CUDA_LAUNCH_BLOCKING'] = '1'
 os.environ['NUMEXPR_MAX_THREADS'] = '8'
 os.environ['KMP_DUPLICATE_LIB_OK']='True'
@@ -66,17 +67,18 @@ class FocalLoss(nn.Module):
             return loss
 
 def wasserstein_loss(pred, target, eps=1e-7, constant=12.8):
-    r"""`Implementation of paper `Enhancing Geometric Factors into
-    Model Learning and Inference for Object Detection and Instance
-    Segmentation <https://arxiv.org/abs/2005.03572>`_.
-    Code is modified from https://github.com/Zzh-tju/CIoU.
+    """Normalized Gaussian Wasserstein similarity between axis-aligned boxes (https://arxiv.org/abs/2110.13389).
+
+    Despite its name, this function returns the similarity NWD = exp(-W2 / constant) in (0, 1], not a loss.
+    W2^2 = dx^2 + dy^2 + ((w1 - w2)^2 + (h1 - h2)^2) / 4, in the units of the input boxes.
+    compute_loss() passes boxes in feature-map grid units, so `constant` is in grid units there.
+
     Args:
-        pred (Tensor): Predicted bboxes of format (x_center, y_center, w, h),
-            shape (n, 4).
-        target (Tensor): Corresponding gt bboxes, shape (n, 4).
-        eps (float): Eps to avoid log(0).
-    Return:
-        Tensor: Loss tensor.
+        pred, target (Tensor): boxes as (x_center, y_center, w, h), shape (n, 4).
+        eps (float): added to the squared center distance and to every width and height.
+        constant (float): normalization constant C.
+    Returns:
+        Tensor: similarity, shape (n,).
     """
 
     center1 = pred[:, :2]
@@ -98,19 +100,31 @@ def wasserstein_loss(pred, target, eps=1e-7, constant=12.8):
 
 
 def bcd_loss(pred, target, tau=0.5):
+    """B-MOD loss L = log(1 + D_B) / (tau + log(1 + D_B)), where D_B is the Bhattacharyya distance.
+
+    Each box (x_center, y_center, w, h) is treated as a 2-D Gaussian with mean (x_center, y_center) and covariance
+    diag(w^2, h^2). With S = (S_p + S_t) / 2:
+        D_B = 1/8 * (mu_p - mu_t)^T S^-1 (mu_p - mu_t) + 1/2 * log(det S / sqrt(det S_p * det S_t))
+
+    Args:
+        pred, target (Tensor): boxes as (x_center, y_center, w, h), shape (n, 4).
+        tau (float): offset in the denominator.
+    Returns:
+        Tensor: loss in [0, 1), shape (n,).
+    """
     eps = 1e-7
 
     mu_p = pred[:, :2]
     mu_t = target[:, :2]
 
-    # Directly construct the squared widths and heights as diagonal elements
+    # Diagonal elements of the covariance matrices
     sigma_p_diag = pred[:, 2:] ** 2
     sigma_t_diag = target[:, 2:] ** 2
 
     delta = mu_p - mu_t
     sigma_diag = 0.5 * (sigma_p_diag + sigma_t_diag)
 
-    # Calculate determinant and inverse for 2x2 matrices analytically
+    # Determinants of the diagonal 2x2 matrices
     det_sigma_p = sigma_p_diag[:, 0] * sigma_p_diag[:, 1] + eps
     det_sigma_t = sigma_t_diag[:, 0] * sigma_t_diag[:, 1] + eps
     det_sigma = sigma_diag[:, 0] * sigma_diag[:, 1] + eps
@@ -118,17 +132,15 @@ def bcd_loss(pred, target, tau=0.5):
     # Inverse of a diagonal matrix is simply the inverse of each diagonal element
     sigma_inv_diag = 1.0 / sigma_diag + eps
 
-    # Compute terms analytically
-    # term1 = torch.log(det_sigma / torch.sqrt(det_sigma_p * det_sigma_t) + eps)  # 수정된 부분
+    # term1: covariance term, term2: squared center offset weighted by the inverse covariance
     term1 = torch.log((det_sigma / torch.sqrt(det_sigma_p * det_sigma_t)) + eps)
-    # term1 = torch.log(det_sigma / torch.sqrt(det_sigma_p * det_sigma_t)).unsqueeze(-1) + eps
     term2 = (delta ** 2 * sigma_inv_diag).sum(dim=1) + eps
         
 
     dis = 0.5 * term1 + 0.125 * term2
     bcd_dis = dis.clamp(min=0)
 
-    # loss = 1 - 1 / (tau + torch.log1p(bcd_dis))
+    # Inactive alternative form: loss = 1 - 1 / (tau + torch.log1p(bcd_dis))
     loss = torch.log1p(bcd_dis) / (tau + torch.log1p(bcd_dis))
 
 
@@ -137,7 +149,6 @@ def bcd_loss(pred, target, tau=0.5):
 
 def compute_loss(p, targets, model):  # predictions, targets, model
     device = targets.device
-    #print(device)
     lcls, lbox, lobj = torch.zeros(1, device=device), torch.zeros(1, device=device), torch.zeros(1, device=device)
     tcls, tbox, indices, anchors = build_targets(p, targets, model)  # targets
     h = model.hyp  # hyperparameters
@@ -171,36 +182,40 @@ def compute_loss(p, targets, model):  # predictions, targets, model
             # Regression
             pxy = ps[:, :2].sigmoid() * 2. - 0.5
             pwh = (ps[:, 2:4].sigmoid() * 2) ** 2 * anchors[i]
-            pbox = torch.cat((pxy, pwh), 1).to(device)  # predicted box
-            
-            
+            pbox = torch.cat((pxy, pwh), 1).to(device)  # predicted box, grid units
+
+            # Loss selection: exactly one of the three "Setting" blocks below must be active. A block is disabled by a
+            # line of triple quotes before and after it. See README.md, Section 5.
             ### Setting IoU ###
-            iou = bbox_iou(pbox.T, tbox[i], x1y1x2y2=False, CIoU=False).squeeze()  # iou(prediction, target)            
-            lbox += (1.0 - iou).mean() # iou_loss
-            tobj[b, a, gj, gi] = (1.0 - model.gr) + model.gr * iou.detach().clamp(0).type(tobj.dtype)  # iou ratio
+            # Box loss 1 - IoU; objectness target (1 - gr) + gr * IoU, detached
+            iou = bbox_iou(pbox.T, tbox[i], x1y1x2y2=False, CIoU=False).squeeze()  # IoU(prediction, target), see bbox_iou()
+            lbox += (1.0 - iou).mean()  # box loss
+            tobj[b, a, gj, gi] = (1.0 - model.gr) + model.gr * iou.detach().clamp(0).type(tobj.dtype)  # objectness target
             ### ----------- ###
             '''
             ### Setting NWD ###
+            # Box loss (1 - gr) * (1 - NWD) + gr * (1 - IoU); objectness target (1 - gr) + gr * IoU, detached
             nwd = wasserstein_loss(pbox, tbox[i]).squeeze()
-            iou = bbox_iou(pbox.T, tbox[i], x1y1x2y2=False, CIoU=False).squeeze()  # iou(prediction, target)
-            lbox += (1 - model.gr) * (1.0 - nwd).mean() + model.gr * (1.0 - iou).mean()  # nwd loss
-            tobj[b, a, gj, gi] = (1.0 - model.gr) + model.gr * iou.detach().clamp(0).type(tobj.dtype)
+            iou = bbox_iou(pbox.T, tbox[i], x1y1x2y2=False, CIoU=False).squeeze()  # IoU(prediction, target), see bbox_iou()
+            lbox += (1 - model.gr) * (1.0 - nwd).mean() + model.gr * (1.0 - iou).mean()  # box loss
+            tobj[b, a, gj, gi] = (1.0 - model.gr) + model.gr * iou.detach().clamp(0).type(tobj.dtype)  # objectness target
             ### ----------- ###
             '''
             '''
             ### Setting BCD ###
-            bcd_loss_value = bcd_loss(pbox, tbox[i], tau=0.5) 
+            # Box loss L = bcd_loss(); objectness target exp(-L), computed from L rather than from D_B. The target is not
+            # detached, so the objectness loss also sends gradients to the box predictions.
+            bcd_loss_value = bcd_loss(pbox, tbox[i], tau=0.5)
 
-            # bcd_loss 결과가 텐서가 아닐 경우 텐서로 변환
+            # Convert to a tensor if necessary
             if not isinstance(bcd_loss_value, torch.Tensor):
                 bcd_loss_value = torch.tensor(bcd_loss_value, dtype=torch.float32, device=device)
 
-            # bcd_loss 결과 텐서에 squeeze() 적용
             bcd_loss_value = bcd_loss_value.squeeze()
 
-            lbox += bcd_loss_value.mean() # bcd_loss
+            lbox += bcd_loss_value.mean()  # box loss
 
-            # BCD 손실을 사용해 객체 탐지 점수 계산 및 조정
+            # Objectness target
             objectness_score = 1 / torch.exp(bcd_loss_value)
             objectness_score = objectness_score.float()
             tobj = tobj.float()
@@ -213,10 +228,6 @@ def compute_loss(p, targets, model):  # predictions, targets, model
                 t = torch.full_like(ps[:, 5:], cn, device=device)  # targets
                 t[range(n), tcls[i].clamp(0, model.nc - 1)] = cp  # Ensuring indices are valid
                 lcls += BCEcls(ps[:, 5:], t)  # BCE 
-
-            # Append targets to text file
-            # with open('targets.txt', 'a') as file:
-            #     [file.write('%11.5g ' * 4 % tuple(x) + '\n') for x in torch.cat((txy[i], twh[i]), 1)]
 
         lobj += BCEobj(pi[..., 4], tobj) * balance[i]  # obj loss
 
@@ -271,9 +282,7 @@ def build_targets(p, targets, model):
         gi, gj = gij.T  # grid xy indices
 
         # Append
-        #indices.append((b, a, gj, gi))  # image, anchor, grid indices
-        # indices.append((b, a, gj.clamp_(0, gain[3] - 1), gi.clamp_(0, gain[2] - 1)))  # image, anchor, grid indices
-        # indices.append((b, a, gj.clamp_(0, gain[3] - 1).long(), gi.clamp_(0, gain[2] - 1).long()))  # image, anchor, grid indices
+        # image, anchor, grid indices
         indices.append((b, a, gj.clamp(0, gain[3] - 1).long(), gi.clamp(0, gain[2] - 1).long()))
         tbox.append(torch.cat((gxy - gij, gwh), 1))  # box
         anch.append(anchors[a])  # anchors

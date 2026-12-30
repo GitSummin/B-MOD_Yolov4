@@ -1,0 +1,6 @@
+train: data/S5_L1/train/images
+val: data/S5_L1/val/images
+test:
+
+nc: 6
+names: ['bridge', 'small-vehicle', 'ship', 'storage-tank', 'harbor', 'helicopter']

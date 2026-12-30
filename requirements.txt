@@ -1,9 +1,15 @@
-numpy == 1.17
-opencv-python >= 4.1
-torch == 1.6
-torchvision
-matplotlib
-pycocotools
-tqdm
-pillow
-tensorboard >= 1.14
+# Python 3.9.18, PyTorch 2.2.0 built for CUDA 12.1.
+--extra-index-url https://download.pytorch.org/whl/cu121
+torch==2.2.0+cu121
+torchvision==0.17.0+cu121
+numpy==1.26.3
+scipy==1.12.0
+opencv-python==4.9.0.80
+matplotlib==3.8.2
+pillow==10.0.1
+PyYAML==6.0.1
+pycocotools==2.0.7
+tqdm==4.66.1
+tensorboard==2.15.1
+protobuf==4.23.4
+setuptools==68.2.2
